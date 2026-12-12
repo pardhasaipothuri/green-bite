@@ -41,13 +41,8 @@
   </section>
 
   <main class="container">
-    <input type="text" id="searchInput" class="search-bar" placeholder="Search bowls, salads, wraps, drinks..." />
-    <div class="categories" id="categoryBar">
-      <button class="cat-btn active" data-cat="All">All Items</button>
-      <button class="cat-btn" data-cat="Bowls">Healthy Bowls</button>
-      <button class="cat-btn" data-cat="Wraps">Wraps & Rolls</button>
-      <button class="cat-btn" data-cat="Drinks">Smoothies & Juices</button>
-    </div>
+    <input type="text" id="searchInput" class="search-bar" placeholder="Search dishes..." />
+    <div class="categories" id="categoryBar"></div>
     <div class="menu-grid" id="menuGrid"></div>
   </main>
 
@@ -128,16 +123,11 @@
       minDeliveryOrder: 300,
       deliveryFee: 10,
       lat: 17.4948,
-      lng: 78.3996
+      lng: 78.3996,
+      categories: []
     };
 
-    const fallbackMenu = [
-      { id: "1", name: "Paneer Protein Power Bowl", category: "Bowls", price: 180, veg: true, inStock: true, desc: "Grilled paneer, quinoa, roasted veggies & mint dip.", img: "https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=600&q=80" },
-      { id: "2", name: "Herb Chicken Macro Bowl", category: "Bowls", price: 210, veg: false, inStock: true, desc: "Herb chicken breast, brown rice, broccoli & garlic dip.", img: "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=600&q=80" },
-      { id: "3", name: "Crispy Falafel Hummus Wrap", category: "Wraps", price: 150, veg: true, inStock: true, desc: "Whole wheat wrap with falafel, hummus & greens.", img: "https://images.unsplash.com/photo-1626700051175-6818013e1d4f?w=600&q=80" }
-    ];
-
-    let menuItems = [...fallbackMenu];
+    let menuItems = [];
     let cart = {};
     let currentCategory = "All";
     let orderMode = "delivery";
@@ -153,37 +143,65 @@
       statusText.textContent = settings.isOpen ? "Open Now" : "Closed";
       deliveryBadge.textContent = `🛵 Delivery up to ${settings.maxRadiusKm} km (Min ₹${settings.minDeliveryOrder} + ₹${settings.deliveryFee} fee)`;
       deliverySub.textContent = `Min ₹${settings.minDeliveryOrder} • +₹${settings.deliveryFee} fee • ≤${settings.maxRadiusKm} km`;
+      renderCategories();
+    }
+
+    function renderCategories() {
+      const configured = Array.isArray(settings.categories) ? settings.categories : [];
+      const fromItems = [...new Set(menuItems.filter(i => i.inStock !== false).map(i => i.category).filter(Boolean))];
+      const cats = configured.length ? configured : fromItems;
+
+      if (currentCategory !== "All" && !cats.includes(currentCategory)) {
+        currentCategory = "All";
+      }
+
+      categoryBar.innerHTML = `<button class="cat-btn ${currentCategory === "All" ? "active" : ""}" data-cat="All">All Items</button>` +
+        cats.map(c => `<button class="cat-btn ${currentCategory === c ? "active" : ""}" data-cat="${c}">${c}</button>`).join("");
+
+      categoryBar.querySelectorAll(".cat-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          currentCategory = btn.dataset.cat;
+          renderCategories();
+          renderMenu();
+        });
+      });
     }
 
     function renderMenu() {
       const q = searchInput.value.toLowerCase();
       menuGrid.innerHTML = "";
-      menuItems
+      const visible = menuItems
         .filter(i => i.inStock !== false)
         .filter(i => (currentCategory === "All" || i.category === currentCategory) &&
-          (i.name.toLowerCase().includes(q) || (i.desc || "").toLowerCase().includes(q)))
-        .forEach(item => {
-          const qty = cart[item.id] || 0;
-          const card = document.createElement("div");
-          card.className = "food-card";
-          card.innerHTML = `
-            <img src="${item.img || settings.logoUrl}" alt="${item.name}" class="food-img" />
-            <div class="food-body">
-              <div class="food-tag"><span class="${item.veg ? 'veg-icon' : 'nonveg-icon'}"></span><span>${item.veg ? 'Pure Veg' : 'Non-Veg'} • ${item.category}</span></div>
-              <div class="food-title">${item.name}</div>
-              <div class="food-desc">${item.desc || ""}</div>
-              <div class="food-footer">
-                <span class="price">₹${item.price}</span>
-                ${qty === 0
-                  ? `<button class="add-btn" data-add="${item.id}">+ ADD</button>`
-                  : `<div class="qty-box"><button class="qty-btn" data-dec="${item.id}">−</button><span class="qty-val">${qty}</span><button class="qty-btn" data-inc="${item.id}">+</button></div>`}
-              </div>
-            </div>`;
-          card.querySelector("[data-add]")?.addEventListener("click", () => updateQty(item.id, 1));
-          card.querySelector("[data-inc]")?.addEventListener("click", () => updateQty(item.id, 1));
-          card.querySelector("[data-dec]")?.addEventListener("click", () => updateQty(item.id, -1));
-          menuGrid.appendChild(card);
-        });
+          (i.name.toLowerCase().includes(q) || (i.desc || "").toLowerCase().includes(q)));
+
+      if (visible.length === 0) {
+        menuGrid.innerHTML = `<p style="color:#5C6B5E;font-size:0.9rem;">No items available right now.</p>`;
+        return;
+      }
+
+      visible.forEach(item => {
+        const qty = cart[item.id] || 0;
+        const card = document.createElement("div");
+        card.className = "food-card";
+        card.innerHTML = `
+          <img src="${item.img || settings.logoUrl}" alt="${item.name}" class="food-img" />
+          <div class="food-body">
+            <div class="food-tag"><span class="${item.veg ? 'veg-icon' : 'nonveg-icon'}"></span><span>${item.veg ? 'Pure Veg' : 'Non-Veg'} • ${item.category}</span></div>
+            <div class="food-title">${item.name}</div>
+            <div class="food-desc">${item.desc || ""}</div>
+            <div class="food-footer">
+              <span class="price">₹${item.price}</span>
+              ${qty === 0
+                ? `<button class="add-btn" data-add="${item.id}">+ ADD</button>`
+                : `<div class="qty-box"><button class="qty-btn" data-dec="${item.id}">−</button><span class="qty-val">${qty}</span><button class="qty-btn" data-inc="${item.id}">+</button></div>`}
+            </div>
+          </div>`;
+        card.querySelector("[data-add]")?.addEventListener("click", () => updateQty(item.id, 1));
+        card.querySelector("[data-inc]")?.addEventListener("click", () => updateQty(item.id, 1));
+        card.querySelector("[data-dec]")?.addEventListener("click", () => updateQty(item.id, -1));
+        menuGrid.appendChild(card);
+      });
     }
 
     function updateQty(id, delta) {
@@ -196,7 +214,7 @@
     function getCartStats() {
       let count = 0, subtotal = 0, items = [];
       for (const [id, qty] of Object.entries(cart)) {
-        const item = menuItems.find(m => m.id === id);
+        const item = menuItems.find(m => m.id === id && m.inStock !== false);
         if (item) { count += qty; subtotal += item.price * qty; items.push({ id, name: item.name, price: item.price, qty }); }
       }
       return { count, subtotal, items };
@@ -253,14 +271,6 @@
     }
 
     searchInput.addEventListener("input", renderMenu);
-    categoryBar.querySelectorAll(".cat-btn").forEach(btn => {
-      btn.addEventListener("click", () => {
-        currentCategory = btn.dataset.cat;
-        categoryBar.querySelectorAll(".cat-btn").forEach(b => b.classList.remove("active"));
-        btn.classList.add("active");
-        renderMenu();
-      });
-    });
     cartBar.addEventListener("click", () => { checkoutModal.style.display = "flex"; validateAndCalculate(); });
     closeModalBtn.addEventListener("click", () => { checkoutModal.style.display = "none"; });
     btnDelivery.addEventListener("click", () => { orderMode = "delivery"; btnDelivery.classList.add("active"); btnPickup.classList.remove("active"); gpsSection.style.display = addressGroup.style.display = "block"; validateAndCalculate(); });
@@ -282,8 +292,19 @@
     if (!FIREBASE_CONFIG.apiKey.startsWith("YOUR_")) {
       const app = initializeApp(FIREBASE_CONFIG);
       db = getFirestore(app);
-      onSnapshot(doc(db, "settings", "kitchen"), snap => { if (snap.exists()) { settings = { ...settings, ...snap.data() }; applySettingsUI(); renderMenu(); } });
-      onSnapshot(collection(db, "menu"), snap => { if (!snap.empty) { menuItems = snap.docs.map(d => ({ id: d.id, ...d.data() })); renderMenu(); } });
+      onSnapshot(doc(db, "settings", "kitchen"), snap => {
+        if (snap.exists()) {
+          settings = { ...settings, ...snap.data() };
+          applySettingsUI();
+          renderMenu();
+        }
+      });
+      onSnapshot(collection(db, "menu"), snap => {
+        menuItems = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        renderCategories();
+        renderMenu();
+        updateCartBar();
+      });
       const lastOrderId = localStorage.getItem("greenbite_last_order");
       if (lastOrderId) {
         onSnapshot(doc(db, "orders", lastOrderId), snap => {
@@ -300,11 +321,13 @@
       const phone = custPhone.value.trim();
       const address = custAddress.value.trim();
       const note = custNote.value.trim();
-      const payMethod = payMethodEl = document.getElementById("payMethod").value;
+      const payMethod = document.getElementById("payMethod").value;
       if (!name || phone.length < 10) return alert("Enter your name and 10-digit phone number.");
       if (orderMode === "delivery" && !address) return alert("Enter your delivery address.");
 
       const { subtotal, items } = getCartStats();
+      if (items.length === 0) return alert("Your cart items are unavailable right now.");
+
       const fee = orderMode === "delivery" ? settings.deliveryFee : 0;
       const total = subtotal + fee;
       const orderPayload = {
@@ -320,19 +343,11 @@
       }
 
       const mapLink = customerCoords ? `https://maps.google.com/?q=${customerCoords.lat},${customerCoords.lng}` : "Self-Pickup";
-      const msg = `*NEW ORDER - GREENBITE*
-Mode: ${orderMode.toUpperCase()}
-Customer: ${name} (${phone})
-` +
-        (orderMode === "delivery" ? `Address: ${address}
-Map: ${mapLink}
-` : "") +
-        (note ? `Note: ${note}
-` : "") +
-        items.map(i => `• ${i.qty}x ${i.name} (₹${i.price * i.qty})`).join("
-") +
-        `
-Total: ₹${total} (${payMethod})`;
+      const msg = `*NEW ORDER - GREENBITE*\nMode: ${orderMode.toUpperCase()}\nCustomer: ${name} (${phone})\n` +
+        (orderMode === "delivery" ? `Address: ${address}\nMap: ${mapLink}\n` : "") +
+        (note ? `Note: ${note}\n` : "") +
+        items.map(i => `• ${i.qty}x ${i.name} (₹${i.price * i.qty})`).join("\n") +
+        `\nTotal: ₹${total} (${payMethod})`;
 
       window.open(`https://wa.me/${settings.whatsapp}?text=${encodeURIComponent(msg)}`, "_blank");
       checkoutModal.style.display = "none";
