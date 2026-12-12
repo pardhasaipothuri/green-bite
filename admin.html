@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GreenBite Kitchen Admin</title>
+  <link rel="stylesheet" href="style.css" />
+  <style>
+    .admin-wrap { max-width: 980px; margin: 20px auto; padding: 0 16px; }
+    .panel { background: #fff; border: 1px solid var(--border); border-radius: 16px; padding: 18px; margin-bottom: 18px; box-shadow: var(--shadow); }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+    .alarm-banner { display: none; background: #FEE2E2; border: 2px solid #DC2626; color: #7F1D1D; padding: 16px; border-radius: 14px; margin-bottom: 16px; }
+    .order-card { border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin-bottom: 12px; background: #FCFDFC; }
+    .row-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .btn-accept { background: var(--green-dark); color: var(--cream); border: none; padding: 9px 14px; border-radius: 10px; font-weight: 700; cursor: pointer; }
+    .btn-reject { background: #DC2626; color: #fff; border: none; padding: 9px 14px; border-radius: 10px; font-weight: 700; cursor: pointer; }
+    .btn-wa { background: #16A34A; color: #fff; border: none; padding: 9px 14px; border-radius: 10px; font-weight: 700; cursor: pointer; text-decoration: none; }
+    .btn-secondary { background: var(--green-light); color: var(--green-dark); border: 1px solid var(--green-dark); padding: 9px 14px; border-radius: 10px; font-weight: 700; cursor: pointer; }
+    .menu-row { display: flex; gap: 12px; align-items: center; justify-content: space-between; border-top: 1px solid var(--border); padding: 12px 0; }
+    .menu-row img { width: 64px; height: 64px; object-fit: cover; border-radius: 10px; }
+  </style>
+</head>
+<body>
+  <header class="navbar">
+    <div class="nav-inner">
+      <div class="brand">
+        <img id="adminLogo" src="logo.png" alt="Logo" class="brand-logo" />
+        <div class="brand-text"><h1>GreenBite Kitchen OS</h1><p>Live Orders, Menu & Brand Control</p></div>
+      </div>
+      <button id="soundBtn" class="btn-secondary" type="button">🔔 Enable Night Alarm</button>
+    </div>
+  </header>
+
+  <div class="admin-wrap">
+    <section id="loginPanel" class="panel">
+      <h2>Kitchen Sign In</h2>
+      <div class="grid-2" style="margin-top:12px;">
+        <input id="loginEmail" class="form-input" type="email" placeholder="Brother's email" />
+        <input id="loginPass" class="form-input" type="password" placeholder="Password" />
+      </div>
+      <button id="loginBtn" class="btn-accept" style="margin-top:12px;">Sign In</button>
+      <p id="loginMsg" style="color:#DC2626; margin-top:8px;"></p>
+    </section>
+
+    <div id="dashboard" style="display:none;">
+      <div id="alarmBanner" class="alarm-banner">
+        <strong>🚨 NEW ORDER RINGING!</strong> <span id="alarmTimer">60s</span> left to accept or reject.
+        <button id="stopAlarmBtn" class="btn-reject" style="margin-left:10px;">Mute Alarm</button>
+      </div>
+
+      <section class="panel"><h2>Live Orders</h2><div id="ordersList" style="margin-top:12px;">Loading...</div></section>
+
+      <section class="panel">
+        <h2>Brand Logo & Delivery Rules</h2>
+        <div class="grid-2" style="margin-top:12px;">
+          <div class="form-group"><label>Upload New Logo</label><input id="logoFile" type="file" accept="image/*" class="form-input" /></div>
+          <div class="form-group"><label>Kitchen Status</label><select id="cfgOpen" class="form-input"><option value="true">Open Now</option><option value="false">Closed / Sleeping</option></select></div>
+          <div class="form-group"><label>WhatsApp Number (91...)</label><input id="cfgWa" class="form-input" /></div>
+          <div class="form-group"><label>Max Radius (km)</label><input id="cfgRadius" type="number" step="0.1" class="form-input" value="4" /></div>
+          <div class="form-group"><label>Min Delivery Order (₹)</label><input id="cfgMinOrder" type="number" class="form-input" value="300" /></div>
+          <div class="form-group"><label>Delivery Fee (₹)</label><input id="cfgFee" type="number" class="form-input" value="10" /></div>
+          <div class="form-group"><label>Kitchen Latitude</label><input id="cfgLat" type="number" step="any" class="form-input" /></div>
+          <div class="form-group"><label>Kitchen Longitude</label><input id="cfgLng" type="number" step="any" class="form-input" /></div>
+        </div>
+        <button id="saveSettingsBtn" class="btn-accept">Save Brand & Rules</button>
+        <span id="settingsStatus" style="margin-left:10px; font-weight:700;"></span>
+      </section>
+
+      <section class="panel">
+        <h2 id="menuFormTitle">Add Menu Item</h2>
+        <input type="hidden" id="editItemId" /><input type="hidden" id="existingItemImg" />
+        <div class="grid-2" style="margin-top:12px;">
+          <input id="itemName" class="form-input" placeholder="Item name" />
+          <input id="itemPrice" type="number" class="form-input" placeholder="Cost / Price (₹)" />
+          <select id="itemCategory" class="form-input"><option value="Bowls">Bowls</option><option value="Wraps">Wraps</option><option value="Drinks">Drinks</option></select>
+          <select id="itemVeg" class="form-input"><option value="true">Pure Veg</option><option value="false">Non-Veg</option></select>
+          <input id="itemDesc" class="form-input" placeholder="Short description" />
+          <input id="itemImgFile" type="file" accept="image/*" class="form-input" />
+        </div>
+        <div class="row-actions">
+          <button id="saveItemBtn" class="btn-accept">Save Item</button>
+          <button id="cancelEditBtn" class="btn-secondary" type="button" style="display:none;">Cancel Edit</button>
+        </div>
+        <div id="menuList" style="margin-top:16px;"></div>
+      </section>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getAuth, signInWithEmailAndPassword, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import { getFirestore, collection, doc, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import { FIREBASE_CONFIG, uploadToCloudinary } from "./firebase-config.js";
+
+    const app = initializeApp(FIREBASE_CONFIG);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+
+    let audioCtx = null, alarmInterval = null, alarmTimeout = null, countdownInterval = null;
+    let knownOrderIds = new Set(), initialOrdersLoaded = false;
+
+    soundBtn.onclick = () => {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      audioCtx.resume();
+      soundBtn.textContent = "✅ Night Alarm Armed";
+    };
+
+    function playBeep() {
+      if (!audioCtx) return;
+      const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+      osc.type = "sawtooth"; osc.frequency.setValueAtTime(880, audioCtx.currentTime);
+      gain.gain.setValueAtTime(0.35, audioCtx.currentTime);
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.start(); osc.stop(audioCtx.currentTime + 0.45);
+    }
+
+    function startAlarm() {
+      stopAlarm();
+      let left = 60;
+      alarmBanner.style.display = "block";
+      alarmTimer.textContent = `${left}s`;
+      playBeep();
+      alarmInterval = setInterval(playBeep, 1100);
+      countdownInterval = setInterval(() => { left -= 1; alarmTimer.textContent = `${Math.max(0, left)}s`; }, 1000);
+      alarmTimeout = setTimeout(stopAlarm, 60000);
+    }
+
+    function stopAlarm() { clearInterval(alarmInterval); clearInterval(countdownInterval); clearTimeout(alarmTimeout); alarmBanner.style.display = "none"; }
+    stopAlarmBtn.onclick = stopAlarm;
+
+    loginBtn.onclick = async () => { try { await signInWithEmailAndPassword(auth, loginEmail.value.trim(), loginPass.value); } catch (e) { loginMsg.textContent = e.message; } };
+    onAuthStateChanged(auth, user => { loginPanel.style.display = user ? "none" : "block"; dashboard.style.display = user ? "block" : "none"; if (user) startListeners(); });
+
+    function startListeners() {
+      onSnapshot(doc(db, "settings", "kitchen"), snap => {
+        if (!snap.exists()) return;
+        const s = snap.data();
+        if (s.logoUrl) adminLogo.src = s.logoUrl;
+        cfgOpen.value = String(s.isOpen ?? true); cfgWa.value = s.whatsapp || ""; cfgRadius.value = s.maxRadiusKm ?? 4;
+        cfgMinOrder.value = s.minDeliveryOrder ?? 300; cfgFee.value = s.deliveryFee ?? 10; cfgLat.value = s.lat ?? ""; cfgLng.value = s.lng ?? "";
+      });
+
+      onSnapshot(collection(db, "menu"), snap => {
+        menuList.innerHTML = "";
+        snap.forEach(d => {
+          const item = d.data();
+          const row = document.createElement("div");
+          row.className = "menu-row";
+          row.innerHTML = `<div style="display:flex;gap:12px;align-items:center;"><img src="${item.img || 'logo.png'}" /><div><strong>${item.name}</strong> — ₹${item.price}<div style="font-size:0.8rem;color:#5C6B5E;">${item.category} • ${item.inStock !== false ? "In Stock" : "Sold Out"}</div></div></div><div class="row-actions"><button class="btn-secondary" data-stock="${d.id}" data-val="${item.inStock === false}">Toggle Stock</button><button class="btn-secondary" data-edit="${d.id}">Edit</button><button class="btn-reject" data-del="${d.id}">Delete</button></div>`;
+          row.querySelector("[data-stock]").onclick = e => updateDoc(doc(db, "menu", d.id), { inStock: e.target.dataset.val === "true" });
+          row.querySelector("[data-edit]").onclick = () => { editItemId.value = d.id; existingItemImg.value = item.img || ""; itemName.value = item.name; itemPrice.value = item.price; itemCategory.value = item.category || "Bowls"; itemVeg.value = String(item.veg ?? true); itemDesc.value = item.desc || ""; menuFormTitle.textContent = "Edit Menu Item"; cancelEditBtn.style.display = "inline-block"; };
+          row.querySelector("[data-del]").onclick = () => deleteDoc(doc(db, "menu", d.id));
+          menuList.appendChild(row);
+        });
+      });
+
+      onSnapshot(query(collection(db, "orders"), orderBy("createdAt", "desc")), snap => {
+        let ring = false;
+        ordersList.innerHTML = "";
+        snap.docChanges().forEach(ch => { if (ch.type === "added" && initialOrdersLoaded && !knownOrderIds.has(ch.doc.id) && ch.doc.data().status === "pending") ring = true; knownOrderIds.add(ch.doc.id); });
+        initialOrdersLoaded = true;
+        if (ring) startAlarm();
+
+        snap.forEach(d => {
+          const o = d.data();
+          const card = document.createElement("div");
+          card.className = "order-card";
+          const waText = encodeURIComponent(o.status === "accepted" ? `Hi ${o.name}, GreenBite ACCEPTED your order (₹${o.total}).` : `Hi ${o.name}, GreenBite could not accept your order right now.`);
+          card.innerHTML = `<strong>${o.name}</strong> (${o.phone}) • <b>${o.status.toUpperCase()}</b> • ₹${o.total}<div style="font-size:0.85rem;">${o.mode.toUpperCase()} • ${o.payMethod}</div>${o.address ? `<div style="font-size:0.85rem;">Address: ${o.address}</div>` : ""}${o.note ? `<div style="font-size:0.85rem;">Note: ${o.note}</div>` : ""}<div style="font-size:0.85rem;margin-top:6px;">${(o.items||[]).map(i=>`• ${i.qty}x ${i.name} (₹${i.price*i.qty})`).join("<br>")}</div><div class="row-actions"><button class="btn-accept" onclick="window.setOrderStatus('${d.id}','accepted')">Accept</button><button class="btn-reject" onclick="window.setOrderStatus('${d.id}','rejected')">Reject</button><a class="btn-wa" target="_blank" href="https://wa.me/91${o.phone}?text=${waText}">WhatsApp Customer</a></div>`;
+          ordersList.appendChild(card);
+        });
+      });
+    }
+
+    window.setOrderStatus = async (id, status) => { stopAlarm(); await updateDoc(doc(db, "orders", id), { status }); };
+
+    saveSettingsBtn.onclick = async () => {
+      settingsStatus.textContent = "Saving...";
+      let logoUrl = adminLogo.src;
+      if (logoFile.files[0]) logoUrl = await uploadToCloudinary(logoFile.files[0]);
+      await setDoc(doc(db, "settings", "kitchen"), { logoUrl, isOpen: cfgOpen.value === "true", whatsapp: cfgWa.value.trim(), maxRadiusKm: Number(cfgRadius.value) || 4, minDeliveryOrder: Number(cfgMinOrder.value) || 300, deliveryFee: Number(cfgFee.value) || 10, lat: Number(cfgLat.value) || 0, lng: Number(cfgLng.value) || 0 }, { merge: true });
+      settingsStatus.textContent = "Saved!";
+    };
+
+    saveItemBtn.onclick = async () => {
+      let img = existingItemImg.value || "logo.png";
+      if (itemImgFile.files[0]) img = await uploadToCloudinary(itemImgFile.files[0]);
+      const payload = { name: itemName.value.trim(), price: Number(itemPrice.value), category: itemCategory.value, veg: itemVeg.value === "true", desc: itemDesc.value.trim(), img, inStock: true };
+      if (editItemId.value) await updateDoc(doc(db, "menu", editItemId.value), payload); else await addDoc(collection(db, "menu"), payload);
+      editItemId.value = existingItemImg.value = itemName.value = itemPrice.value = itemDesc.value = itemImgFile.value = "";
+      menuFormTitle.textContent = "Add Menu Item"; cancelEditBtn.style.display = "none";
+    };
+
+    cancelEditBtn.onclick = () => { editItemId.value = ""; cancelEditBtn.style.display = "none"; menuFormTitle.textContent = "Add Menu Item"; };
+  </script>
+</body>
+</html>

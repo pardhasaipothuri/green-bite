@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GreenBite | Fresh Cloud Kitchen</title>
+  <link id="faviconLink" rel="icon" type="image/png" href="logo.png" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="navbar">
+    <div class="nav-inner">
+      <div class="brand">
+        <img id="brandLogo" src="logo.png" alt="GreenBite Logo" class="brand-logo" />
+        <div class="brand-text">
+          <h1>GreenBite</h1>
+          <p>Fresh & Healthy Cloud Kitchen • Kukatpally</p>
+        </div>
+      </div>
+      <div class="status-pill" id="statusPill">
+        <span class="dot"></span> <span id="statusText">Open Now</span>
+      </div>
+    </div>
+  </header>
+
+  <section class="tracker-banner" id="trackerBanner">
+    <div class="tracker-card" id="trackerText"></div>
+  </section>
+
+  <section class="hero">
+    <div class="hero-card">
+      <div>
+        <h2>Freshly Cooked, Delivered Hot</h2>
+        <p>No login required. Order directly from our kitchen and pay Cash or UPI on the spot.</p>
+        <div class="hero-badges">
+          <span class="badge" id="deliveryBadge">🛵 Delivery up to 4 km (Min ₹300 + ₹10 fee)</span>
+          <span class="badge">🥡 Self-Pickup (₹0 extra fee)</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <main class="container">
+    <input type="text" id="searchInput" class="search-bar" placeholder="Search bowls, salads, wraps, drinks..." />
+    <div class="categories" id="categoryBar">
+      <button class="cat-btn active" data-cat="All">All Items</button>
+      <button class="cat-btn" data-cat="Bowls">Healthy Bowls</button>
+      <button class="cat-btn" data-cat="Wraps">Wraps & Rolls</button>
+      <button class="cat-btn" data-cat="Drinks">Smoothies & Juices</button>
+    </div>
+    <div class="menu-grid" id="menuGrid"></div>
+  </main>
+
+  <div class="cart-bar" id="cartBar">
+    <div><strong id="cartCountText">0 Items</strong> • <span id="cartTotalText">₹0</span></div>
+    <strong>Proceed to Order →</strong>
+  </div>
+
+  <div class="modal-overlay" id="checkoutModal">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3>Complete Your Order</h3>
+        <button class="close-btn" id="closeModalBtn">✕</button>
+      </div>
+
+      <div class="mode-toggle">
+        <button class="mode-btn active" id="btnDelivery">
+          🛵 Home Delivery<br><small id="deliverySub" style="font-weight:400;">Min ₹300 • +₹10 fee • ≤4 km</small>
+        </button>
+        <button class="mode-btn" id="btnPickup">
+          🥡 Self-Pickup<br><small style="font-weight:400;">No extra fee • Collect at kitchen</small>
+        </button>
+      </div>
+
+      <div class="alert-box alert-error" id="ruleAlert"></div>
+
+      <div class="gps-box" id="gpsSection">
+        <strong>📍 Delivery Distance Check</strong>
+        <p id="gpsStatusText" style="margin-top:4px; color:#5C6B5E;">Tap below to verify your exact GPS location.</p>
+        <button type="button" class="gps-btn" id="gpsBtn">Share Exact Location</button>
+      </div>
+
+      <div class="form-group">
+        <label>Your Name *</label>
+        <input type="text" id="custName" class="form-input" placeholder="Enter your full name" />
+      </div>
+      <div class="form-group">
+        <label>Phone / WhatsApp Number *</label>
+        <input type="tel" id="custPhone" class="form-input" placeholder="10-digit mobile number" maxlength="10" />
+      </div>
+      <div class="form-group" id="addressGroup">
+        <label>House / Flat / Landmark *</label>
+        <input type="text" id="custAddress" class="form-input" placeholder="Flat no., Street, Nearby landmark" />
+      </div>
+      <div class="form-group">
+        <label>Cooking Note / Message (Optional)</label>
+        <input type="text" id="custNote" class="form-input" placeholder="e.g., Less spicy, extra dressing" />
+      </div>
+      <div class="form-group">
+        <label>Payment on the Spot</label>
+        <select id="payMethod" class="form-input">
+          <option value="UPI on Delivery/Pickup">UPI on the spot</option>
+          <option value="Cash on Delivery/Pickup">Cash on the spot</option>
+        </select>
+      </div>
+
+      <div class="bill-box">
+        <div id="cartItemsSummary" style="margin-bottom:10px; font-size:0.84rem;"></div>
+        <div class="bill-row"><span>Item Subtotal</span><span id="billSubtotal">₹0</span></div>
+        <div class="bill-row"><span id="feeLabel">Delivery Fee</span><span id="billFee">₹10</span></div>
+        <div class="bill-row bill-total"><span>Total Payable on Spot</span><span id="billGrandTotal">₹0</span></div>
+      </div>
+
+      <button class="submit-order-btn" id="placeOrderBtn">Place Order Now</button>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getFirestore, collection, doc, addDoc, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import { FIREBASE_CONFIG } from "./firebase-config.js";
+
+    let settings = {
+      logoUrl: "logo.png",
+      isOpen: true,
+      whatsapp: "919999999999",
+      maxRadiusKm: 4,
+      minDeliveryOrder: 300,
+      deliveryFee: 10,
+      lat: 17.4948,
+      lng: 78.3996
+    };
+
+    const fallbackMenu = [
+      { id: "1", name: "Paneer Protein Power Bowl", category: "Bowls", price: 180, veg: true, inStock: true, desc: "Grilled paneer, quinoa, roasted veggies & mint dip.", img: "https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=600&q=80" },
+      { id: "2", name: "Herb Chicken Macro Bowl", category: "Bowls", price: 210, veg: false, inStock: true, desc: "Herb chicken breast, brown rice, broccoli & garlic dip.", img: "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=600&q=80" },
+      { id: "3", name: "Crispy Falafel Hummus Wrap", category: "Wraps", price: 150, veg: true, inStock: true, desc: "Whole wheat wrap with falafel, hummus & greens.", img: "https://images.unsplash.com/photo-1626700051175-6818013e1d4f?w=600&q=80" }
+    ];
+
+    let menuItems = [...fallbackMenu];
+    let cart = {};
+    let currentCategory = "All";
+    let orderMode = "delivery";
+    let customerCoords = null;
+    let customerDistanceKm = null;
+
+    function applySettingsUI() {
+      if (settings.logoUrl) {
+        brandLogo.src = settings.logoUrl;
+        faviconLink.href = settings.logoUrl;
+      }
+      statusPill.classList.toggle("closed", !settings.isOpen);
+      statusText.textContent = settings.isOpen ? "Open Now" : "Closed";
+      deliveryBadge.textContent = `🛵 Delivery up to ${settings.maxRadiusKm} km (Min ₹${settings.minDeliveryOrder} + ₹${settings.deliveryFee} fee)`;
+      deliverySub.textContent = `Min ₹${settings.minDeliveryOrder} • +₹${settings.deliveryFee} fee • ≤${settings.maxRadiusKm} km`;
+    }
+
+    function renderMenu() {
+      const q = searchInput.value.toLowerCase();
+      menuGrid.innerHTML = "";
+      menuItems
+        .filter(i => i.inStock !== false)
+        .filter(i => (currentCategory === "All" || i.category === currentCategory) &&
+          (i.name.toLowerCase().includes(q) || (i.desc || "").toLowerCase().includes(q)))
+        .forEach(item => {
+          const qty = cart[item.id] || 0;
+          const card = document.createElement("div");
+          card.className = "food-card";
+          card.innerHTML = `
+            <img src="${item.img || settings.logoUrl}" alt="${item.name}" class="food-img" />
+            <div class="food-body">
+              <div class="food-tag"><span class="${item.veg ? 'veg-icon' : 'nonveg-icon'}"></span><span>${item.veg ? 'Pure Veg' : 'Non-Veg'} • ${item.category}</span></div>
+              <div class="food-title">${item.name}</div>
+              <div class="food-desc">${item.desc || ""}</div>
+              <div class="food-footer">
+                <span class="price">₹${item.price}</span>
+                ${qty === 0
+                  ? `<button class="add-btn" data-add="${item.id}">+ ADD</button>`
+                  : `<div class="qty-box"><button class="qty-btn" data-dec="${item.id}">−</button><span class="qty-val">${qty}</span><button class="qty-btn" data-inc="${item.id}">+</button></div>`}
+              </div>
+            </div>`;
+          card.querySelector("[data-add]")?.addEventListener("click", () => updateQty(item.id, 1));
+          card.querySelector("[data-inc]")?.addEventListener("click", () => updateQty(item.id, 1));
+          card.querySelector("[data-dec]")?.addEventListener("click", () => updateQty(item.id, -1));
+          menuGrid.appendChild(card);
+        });
+    }
+
+    function updateQty(id, delta) {
+      cart[id] = (cart[id] || 0) + delta;
+      if (cart[id] <= 0) delete cart[id];
+      renderMenu();
+      updateCartBar();
+    }
+
+    function getCartStats() {
+      let count = 0, subtotal = 0, items = [];
+      for (const [id, qty] of Object.entries(cart)) {
+        const item = menuItems.find(m => m.id === id);
+        if (item) { count += qty; subtotal += item.price * qty; items.push({ id, name: item.name, price: item.price, qty }); }
+      }
+      return { count, subtotal, items };
+    }
+
+    function updateCartBar() {
+      const { count, subtotal } = getCartStats();
+      cartBar.style.display = count > 0 ? "flex" : "none";
+      cartCountText.textContent = `${count} Item${count > 1 ? 's' : ''}`;
+      cartTotalText.textContent = `₹${subtotal}`;
+    }
+
+    function calcDistanceKm(lat1, lon1, lat2, lon2) {
+      const R = 6371;
+      const dLat = (lat2 - lat1) * Math.PI / 180;
+      const dLon = (lon2 - lon1) * Math.PI / 180;
+      const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)**2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function validateAndCalculate() {
+      const { subtotal, items } = getCartStats();
+      const fee = orderMode === "delivery" ? settings.deliveryFee : 0;
+      cartItemsSummary.innerHTML = items.map(i => `<div>• ${i.qty}x ${i.name} — <strong>₹${i.price * i.qty}</strong></div>`).join("");
+      billSubtotal.textContent = `₹${subtotal}`;
+      feeLabel.textContent = orderMode === "delivery" ? "Delivery Fee" : "Self-Pickup Fee";
+      billFee.textContent = `₹${fee}`;
+      billGrandTotal.textContent = `₹${subtotal + fee}`;
+
+      ruleAlert.style.display = "none";
+      placeOrderBtn.disabled = false;
+
+      if (!settings.isOpen) {
+        ruleAlert.style.display = "block";
+        ruleAlert.textContent = "Kitchen is currently closed.";
+        placeOrderBtn.disabled = true;
+        return;
+      }
+      if (orderMode === "delivery") {
+        if (subtotal < settings.minDeliveryOrder) {
+          ruleAlert.style.display = "block";
+          ruleAlert.textContent = `Minimum delivery order is ₹${settings.minDeliveryOrder}. Switch to Self-Pickup or add more items.`;
+          placeOrderBtn.disabled = true;
+        } else if (!customerCoords) {
+          ruleAlert.style.display = "block";
+          ruleAlert.textContent = "Tap 'Share Exact Location' to verify you are within the delivery radius.";
+          placeOrderBtn.disabled = true;
+        } else if (customerDistanceKm > settings.maxRadiusKm) {
+          ruleAlert.style.display = "block";
+          ruleAlert.textContent = `You are ${customerDistanceKm.toFixed(1)} km away (max ${settings.maxRadiusKm} km). Choose Self-Pickup instead.`;
+          placeOrderBtn.disabled = true;
+        }
+      }
+    }
+
+    searchInput.addEventListener("input", renderMenu);
+    categoryBar.querySelectorAll(".cat-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        currentCategory = btn.dataset.cat;
+        categoryBar.querySelectorAll(".cat-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        renderMenu();
+      });
+    });
+    cartBar.addEventListener("click", () => { checkoutModal.style.display = "flex"; validateAndCalculate(); });
+    closeModalBtn.addEventListener("click", () => { checkoutModal.style.display = "none"; });
+    btnDelivery.addEventListener("click", () => { orderMode = "delivery"; btnDelivery.classList.add("active"); btnPickup.classList.remove("active"); gpsSection.style.display = addressGroup.style.display = "block"; validateAndCalculate(); });
+    btnPickup.addEventListener("click", () => { orderMode = "pickup"; btnPickup.classList.add("active"); btnDelivery.classList.remove("active"); gpsSection.style.display = addressGroup.style.display = "none"; validateAndCalculate(); });
+
+    gpsBtn.addEventListener("click", () => {
+      gpsStatusText.textContent = "Fetching exact GPS...";
+      navigator.geolocation?.getCurrentPosition(pos => {
+        customerCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        customerDistanceKm = calcDistanceKm(settings.lat, settings.lng, customerCoords.lat, customerCoords.lng);
+        gpsStatusText.textContent = customerDistanceKm <= settings.maxRadiusKm
+          ? `Verified: ${customerDistanceKm.toFixed(2)} km away (Eligible)`
+          : `Outside radius: ${customerDistanceKm.toFixed(2)} km away`;
+        validateAndCalculate();
+      }, () => { gpsStatusText.textContent = "GPS denied. Enable location or choose Self-Pickup."; }, { enableHighAccuracy: true });
+    });
+
+    let db = null;
+    if (!FIREBASE_CONFIG.apiKey.startsWith("YOUR_")) {
+      const app = initializeApp(FIREBASE_CONFIG);
+      db = getFirestore(app);
+      onSnapshot(doc(db, "settings", "kitchen"), snap => { if (snap.exists()) { settings = { ...settings, ...snap.data() }; applySettingsUI(); renderMenu(); } });
+      onSnapshot(collection(db, "menu"), snap => { if (!snap.empty) { menuItems = snap.docs.map(d => ({ id: d.id, ...d.data() })); renderMenu(); } });
+      const lastOrderId = localStorage.getItem("greenbite_last_order");
+      if (lastOrderId) {
+        onSnapshot(doc(db, "orders", lastOrderId), snap => {
+          if (!snap.exists()) return;
+          const o = snap.data();
+          trackerBanner.style.display = "block";
+          trackerText.textContent = `Latest Order Status: ${o.status.toUpperCase()} • Total ₹${o.total}`;
+        });
+      }
+    }
+
+    placeOrderBtn.addEventListener("click", async () => {
+      const name = custName.value.trim();
+      const phone = custPhone.value.trim();
+      const address = custAddress.value.trim();
+      const note = custNote.value.trim();
+      const payMethod = payMethodEl = document.getElementById("payMethod").value;
+      if (!name || phone.length < 10) return alert("Enter your name and 10-digit phone number.");
+      if (orderMode === "delivery" && !address) return alert("Enter your delivery address.");
+
+      const { subtotal, items } = getCartStats();
+      const fee = orderMode === "delivery" ? settings.deliveryFee : 0;
+      const total = subtotal + fee;
+      const orderPayload = {
+        name, phone, address: orderMode === "delivery" ? address : "",
+        note, payMethod, mode: orderMode, items, subtotal, fee, total,
+        coords: customerCoords, distanceKm: customerDistanceKm,
+        status: "pending", createdAt: serverTimestamp()
+      };
+
+      if (db) {
+        const ref = await addDoc(collection(db, "orders"), orderPayload);
+        localStorage.setItem("greenbite_last_order", ref.id);
+      }
+
+      const mapLink = customerCoords ? `https://maps.google.com/?q=${customerCoords.lat},${customerCoords.lng}` : "Self-Pickup";
+      const msg = `*NEW ORDER - GREENBITE*
+Mode: ${orderMode.toUpperCase()}
+Customer: ${name} (${phone})
+` +
+        (orderMode === "delivery" ? `Address: ${address}
+Map: ${mapLink}
+` : "") +
+        (note ? `Note: ${note}
+` : "") +
+        items.map(i => `• ${i.qty}x ${i.name} (₹${i.price * i.qty})`).join("
+") +
+        `
+Total: ₹${total} (${payMethod})`;
+
+      window.open(`https://wa.me/${settings.whatsapp}?text=${encodeURIComponent(msg)}`, "_blank");
+      checkoutModal.style.display = "none";
+      cart = {};
+      updateCartBar();
+      renderMenu();
+    });
+
+    applySettingsUI();
+    renderMenu();
+  </script>
+</body>
+</html>
