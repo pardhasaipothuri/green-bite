@@ -16,7 +16,7 @@
     .btn-reject { background: #DC2626; color: #fff; border: none; padding: 9px 14px; border-radius: 10px; font-weight: 700; cursor: pointer; }
     .btn-wa { background: #16A34A; color: #fff; border: none; padding: 9px 14px; border-radius: 10px; font-weight: 700; cursor: pointer; text-decoration: none; }
     .btn-secondary { background: var(--green-light); color: var(--green-dark); border: 1px solid var(--green-dark); padding: 9px 14px; border-radius: 10px; font-weight: 700; cursor: pointer; }
-    .menu-row { display: flex; gap: 12px; align-items: center; justify-content: space-between; border-top: 1px solid var(--border); padding: 12px 0; }
+    .menu-row { display: flex; gap: 12px; align-items: center; justify-content: space-between; border-top: 1px solid var(--border); padding: 12px 0; flex-wrap: wrap; }
     .menu-row img { width: 64px; height: 64px; object-fit: cover; border-radius: 10px; }
   </style>
 </head>
@@ -55,7 +55,7 @@
         <div class="grid-2" style="margin-top:12px;">
           <div class="form-group"><label>Upload New Logo</label><input id="logoFile" type="file" accept="image/*" class="form-input" /></div>
           <div class="form-group"><label>Kitchen Status</label><select id="cfgOpen" class="form-input"><option value="true">Open Now</option><option value="false">Closed / Sleeping</option></select></div>
-          <div class="form-group"><label>WhatsApp Number (91...)</label><input id="cfgWa" class="form-input" /></div>
+          <div class="form-group"><label>WhatsApp Number (91...)</label><input id="cfgWa" class="form-input" placeholder="918074176331" /></div>
           <div class="form-group"><label>Max Radius (km)</label><input id="cfgRadius" type="number" step="0.1" class="form-input" value="4" /></div>
           <div class="form-group"><label>Min Delivery Order (₹)</label><input id="cfgMinOrder" type="number" class="form-input" value="300" /></div>
           <div class="form-group"><label>Delivery Fee (₹)</label><input id="cfgFee" type="number" class="form-input" value="10" /></div>
@@ -67,20 +67,33 @@
       </section>
 
       <section class="panel">
+        <h2>Manage Categories</h2>
+        <p style="font-size:0.85rem; color:#5C6B5E; margin-top:4px;">Create categories first so your brother can assign items to them.</p>
+        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:12px;">
+          <input id="newCategoryInput" class="form-input" style="max-width:320px;" placeholder="e.g. Veg Burgers, Momos, Shakes" />
+          <button id="addCategoryBtn" class="btn-accept" type="button">+ Create Category</button>
+        </div>
+        <p id="categoryMsg" style="font-size:0.85rem; margin-top:8px; color:#146C2E; font-weight:600;"></p>
+        <div id="categoryChips" class="cat-chips"></div>
+      </section>
+
+      <section class="panel">
         <h2 id="menuFormTitle">Add Menu Item</h2>
         <input type="hidden" id="editItemId" /><input type="hidden" id="existingItemImg" />
         <div class="grid-2" style="margin-top:12px;">
           <input id="itemName" class="form-input" placeholder="Item name" />
-          <input id="itemPrice" type="number" class="form-input" placeholder="Cost / Price (₹)" />
-          <select id="itemCategory" class="form-input"><option value="Bowls">Bowls</option><option value="Wraps">Wraps</option><option value="Drinks">Drinks</option></select>
+          <input id="itemPrice" type="number" class="form-input" placeholder="Price (₹)" />
+          <select id="itemCategory" class="form-input"></select>
           <select id="itemVeg" class="form-input"><option value="true">Pure Veg</option><option value="false">Non-Veg</option></select>
-          <input id="itemDesc" class="form-input" placeholder="Short description" />
+          <select id="itemAvailable" class="form-input"><option value="true">Available (Show on Menu)</option><option value="false">Unavailable (Hide from Menu)</option></select>
+          <input id="itemDesc" class="form-input" placeholder="Short description (optional)" />
           <input id="itemImgFile" type="file" accept="image/*" class="form-input" />
         </div>
         <div class="row-actions">
           <button id="saveItemBtn" class="btn-accept">Save Item</button>
           <button id="cancelEditBtn" class="btn-secondary" type="button" style="display:none;">Cancel Edit</button>
         </div>
+        <p id="itemStatusMsg" style="font-size:0.85rem; margin-top:8px; font-weight:600;"></p>
         <div id="menuList" style="margin-top:16px;"></div>
       </section>
     </div>
@@ -89,15 +102,64 @@
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
     import { getAuth, signInWithEmailAndPassword, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-    import { getFirestore, collection, doc, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import { getFirestore, collection, doc, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, getDocs, where } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
     import { FIREBASE_CONFIG, uploadToCloudinary } from "./firebase-config.js";
 
     const app = initializeApp(FIREBASE_CONFIG);
     const auth = getAuth(app);
     const db = getFirestore(app);
 
+    let categories = [];
     let audioCtx = null, alarmInterval = null, alarmTimeout = null, countdownInterval = null;
     let knownOrderIds = new Set(), initialOrdersLoaded = false;
+
+    function renderCategoryControls() {
+      const selected = itemCategory.value;
+      if (categories.length === 0) {
+        itemCategory.innerHTML = `<option value="">Create a category above first</option>`;
+      } else {
+        itemCategory.innerHTML = categories.map(c => `<option value="${c}">${c}</option>`).join("");
+        if (categories.includes(selected)) itemCategory.value = selected;
+      }
+
+      categoryChips.innerHTML = categories.length === 0
+        ? `<span style="font-size:0.85rem;color:#5C6B5E;">No categories yet. Add one above to get started.</span>`
+        : "";
+
+      categories.forEach(cat => {
+        const chip = document.createElement("span");
+        chip.className = "cat-chip";
+        chip.innerHTML = `${cat} <button type="button" class="cat-del" title="Delete ${cat}">✕</button>`;
+        chip.querySelector(".cat-del").onclick = async () => {
+          const snap = await getDocs(query(collection(db, "menu"), where("category", "==", cat)));
+          if (!snap.empty) {
+            categoryMsg.style.color = "#DC2626";
+            categoryMsg.textContent = `Cannot delete "${cat}" because ${snap.size} menu item(s) still use it. Edit or delete those items first.`;
+            return;
+          }
+          categories = categories.filter(c => c !== cat);
+          await setDoc(doc(db, "settings", "kitchen"), { categories }, { merge: true });
+          categoryMsg.style.color = "#146C2E";
+          categoryMsg.textContent = `Deleted category "${cat}".`;
+        };
+        categoryChips.appendChild(chip);
+      });
+    }
+
+    addCategoryBtn.onclick = async () => {
+      const name = newCategoryInput.value.trim();
+      if (!name) return;
+      if (categories.some(c => c.toLowerCase() === name.toLowerCase())) {
+        categoryMsg.style.color = "#DC2626";
+        categoryMsg.textContent = `"${name}" already exists.`;
+        return;
+      }
+      categories = [...categories, name];
+      await setDoc(doc(db, "settings", "kitchen"), { categories }, { merge: true });
+      newCategoryInput.value = "";
+      categoryMsg.style.color = "#146C2E";
+      categoryMsg.textContent = `Created category "${name}".`;
+    };
 
     soundBtn.onclick = () => {
       audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
@@ -129,26 +191,72 @@
     stopAlarmBtn.onclick = stopAlarm;
 
     loginBtn.onclick = async () => { try { await signInWithEmailAndPassword(auth, loginEmail.value.trim(), loginPass.value); } catch (e) { loginMsg.textContent = e.message; } };
-    onAuthStateChanged(auth, user => { loginPanel.style.display = user ? "none" : "block"; dashboard.style.display = user ? "block" : "none"; if (user) startListeners(); });
+    onAuthStateChanged(auth, user => {
+      loginPanel.style.display = user ? "none" : "block";
+      dashboard.style.display = user ? "block" : "none";
+      if (user) { renderCategoryControls(); startListeners(); }
+    });
 
     function startListeners() {
       onSnapshot(doc(db, "settings", "kitchen"), snap => {
-        if (!snap.exists()) return;
+        if (!snap.exists()) { renderCategoryControls(); return; }
         const s = snap.data();
         if (s.logoUrl) adminLogo.src = s.logoUrl;
-        cfgOpen.value = String(s.isOpen ?? true); cfgWa.value = s.whatsapp || ""; cfgRadius.value = s.maxRadiusKm ?? 4;
-        cfgMinOrder.value = s.minDeliveryOrder ?? 300; cfgFee.value = s.deliveryFee ?? 10; cfgLat.value = s.lat ?? ""; cfgLng.value = s.lng ?? "";
+        cfgOpen.value = String(s.isOpen ?? true);
+        cfgWa.value = s.whatsapp || "";
+        cfgRadius.value = s.maxRadiusKm ?? 4;
+        cfgMinOrder.value = s.minDeliveryOrder ?? 300;
+        cfgFee.value = s.deliveryFee ?? 10;
+        cfgLat.value = s.lat ?? "";
+        cfgLng.value = s.lng ?? "";
+        categories = Array.isArray(s.categories) ? s.categories : [];
+        renderCategoryControls();
       });
 
       onSnapshot(collection(db, "menu"), snap => {
-        menuList.innerHTML = "";
+        menuList.innerHTML = snap.empty
+          ? `<p style="font-size:0.85rem;color:#5C6B5E;">No menu items added yet.</p>`
+          : "";
+
         snap.forEach(d => {
           const item = d.data();
+          const isAvailable = item.inStock !== false;
           const row = document.createElement("div");
           row.className = "menu-row";
-          row.innerHTML = `<div style="display:flex;gap:12px;align-items:center;"><img src="${item.img || 'logo.png'}" /><div><strong>${item.name}</strong> — ₹${item.price}<div style="font-size:0.8rem;color:#5C6B5E;">${item.category} • ${item.inStock !== false ? "In Stock" : "Sold Out"}</div></div></div><div class="row-actions"><button class="btn-secondary" data-stock="${d.id}" data-val="${item.inStock === false}">Toggle Stock</button><button class="btn-secondary" data-edit="${d.id}">Edit</button><button class="btn-reject" data-del="${d.id}">Delete</button></div>`;
+          row.innerHTML = `
+            <div style="display:flex;gap:12px;align-items:center;">
+              <img src="${item.img || 'logo.png'}" alt="${item.name}" />
+              <div>
+                <strong>${item.name}</strong> — ₹${item.price}
+                <div style="font-size:0.8rem;color:${isAvailable ? '#16A34A' : '#DC2626'};font-weight:700;">
+                  ${item.category} • ${isAvailable ? "Available (Visible)" : "Unavailable (Hidden)"}
+                </div>
+              </div>
+            </div>
+            <div class="row-actions">
+              <button class="btn-secondary" data-stock="${d.id}" data-val="${!isAvailable}">
+                ${isAvailable ? "Make Unavailable" : "Make Available"}
+              </button>
+              <button class="btn-secondary" data-edit="${d.id}">Edit</button>
+              <button class="btn-reject" data-del="${d.id}">Delete</button>
+            </div>`;
           row.querySelector("[data-stock]").onclick = e => updateDoc(doc(db, "menu", d.id), { inStock: e.target.dataset.val === "true" });
-          row.querySelector("[data-edit]").onclick = () => { editItemId.value = d.id; existingItemImg.value = item.img || ""; itemName.value = item.name; itemPrice.value = item.price; itemCategory.value = item.category || "Bowls"; itemVeg.value = String(item.veg ?? true); itemDesc.value = item.desc || ""; menuFormTitle.textContent = "Edit Menu Item"; cancelEditBtn.style.display = "inline-block"; };
+          row.querySelector("[data-edit]").onclick = () => {
+            editItemId.value = d.id;
+            existingItemImg.value = item.img || "";
+            itemName.value = item.name;
+            itemPrice.value = item.price;
+            if (item.category && !categories.includes(item.category)) {
+              categories = [...categories, item.category];
+              renderCategoryControls();
+            }
+            itemCategory.value = item.category || "";
+            itemVeg.value = String(item.veg ?? true);
+            itemAvailable.value = String(isAvailable);
+            itemDesc.value = item.desc || "";
+            menuFormTitle.textContent = "Edit Menu Item";
+            cancelEditBtn.style.display = "inline-block";
+          };
           row.querySelector("[data-del]").onclick = () => deleteDoc(doc(db, "menu", d.id));
           menuList.appendChild(row);
         });
@@ -160,6 +268,11 @@
         snap.docChanges().forEach(ch => { if (ch.type === "added" && initialOrdersLoaded && !knownOrderIds.has(ch.doc.id) && ch.doc.data().status === "pending") ring = true; knownOrderIds.add(ch.doc.id); });
         initialOrdersLoaded = true;
         if (ring) startAlarm();
+
+        if (snap.empty) {
+          ordersList.innerHTML = `<p style="font-size:0.85rem;color:#5C6B5E;">No orders yet.</p>`;
+          return;
+        }
 
         snap.forEach(d => {
           const o = d.data();
@@ -178,20 +291,59 @@
       settingsStatus.textContent = "Saving...";
       let logoUrl = adminLogo.src;
       if (logoFile.files[0]) logoUrl = await uploadToCloudinary(logoFile.files[0]);
-      await setDoc(doc(db, "settings", "kitchen"), { logoUrl, isOpen: cfgOpen.value === "true", whatsapp: cfgWa.value.trim(), maxRadiusKm: Number(cfgRadius.value) || 4, minDeliveryOrder: Number(cfgMinOrder.value) || 300, deliveryFee: Number(cfgFee.value) || 10, lat: Number(cfgLat.value) || 0, lng: Number(cfgLng.value) || 0 }, { merge: true });
+      await setDoc(doc(db, "settings", "kitchen"), {
+        logoUrl,
+        isOpen: cfgOpen.value === "true",
+        whatsapp: cfgWa.value.trim(),
+        maxRadiusKm: Number(cfgRadius.value) || 4,
+        minDeliveryOrder: Number(cfgMinOrder.value) || 300,
+        deliveryFee: Number(cfgFee.value) || 10,
+        lat: Number(cfgLat.value) || 0,
+        lng: Number(cfgLng.value) || 0,
+        categories
+      }, { merge: true });
       settingsStatus.textContent = "Saved!";
     };
 
     saveItemBtn.onclick = async () => {
+      const name = itemName.value.trim();
+      const price = Number(itemPrice.value);
+      const category = itemCategory.value;
+      if (!category) { itemStatusMsg.style.color = "#DC2626"; itemStatusMsg.textContent = "Create and select a category first."; return; }
+      if (!name || !price) { itemStatusMsg.style.color = "#DC2626"; itemStatusMsg.textContent = "Enter both item name and price."; return; }
+
+      itemStatusMsg.style.color = "#146C2E";
+      itemStatusMsg.textContent = "Saving item...";
       let img = existingItemImg.value || "logo.png";
       if (itemImgFile.files[0]) img = await uploadToCloudinary(itemImgFile.files[0]);
-      const payload = { name: itemName.value.trim(), price: Number(itemPrice.value), category: itemCategory.value, veg: itemVeg.value === "true", desc: itemDesc.value.trim(), img, inStock: true };
-      if (editItemId.value) await updateDoc(doc(db, "menu", editItemId.value), payload); else await addDoc(collection(db, "menu"), payload);
+
+      const payload = {
+        name,
+        price,
+        category,
+        veg: itemVeg.value === "true",
+        inStock: itemAvailable.value === "true",
+        desc: itemDesc.value.trim(),
+        img
+      };
+
+      if (editItemId.value) await updateDoc(doc(db, "menu", editItemId.value), payload);
+      else await addDoc(collection(db, "menu"), payload);
+
       editItemId.value = existingItemImg.value = itemName.value = itemPrice.value = itemDesc.value = itemImgFile.value = "";
-      menuFormTitle.textContent = "Add Menu Item"; cancelEditBtn.style.display = "none";
+      itemAvailable.value = "true";
+      menuFormTitle.textContent = "Add Menu Item";
+      cancelEditBtn.style.display = "none";
+      itemStatusMsg.textContent = "Item saved!";
     };
 
-    cancelEditBtn.onclick = () => { editItemId.value = ""; cancelEditBtn.style.display = "none"; menuFormTitle.textContent = "Add Menu Item"; };
+    cancelEditBtn.onclick = () => {
+      editItemId.value = existingItemImg.value = itemName.value = itemPrice.value = itemDesc.value = itemImgFile.value = "";
+      itemAvailable.value = "true";
+      cancelEditBtn.style.display = "none";
+      menuFormTitle.textContent = "Add Menu Item";
+      itemStatusMsg.textContent = "";
+    };
   </script>
 </body>
 </html>
