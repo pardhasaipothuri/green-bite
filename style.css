@@ -37,9 +37,13 @@ body { background-color: var(--bg); color: var(--text-main); padding-bottom: 95p
 .search-bar { width: 100%; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--border); background: var(--white); font-size: 0.95rem; margin-bottom: 14px; outline: none; }
 .search-bar:focus { border-color: var(--green-dark); }
 
-.categories { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 8px; margin-bottom: 14px; }
+.categories { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 8px; margin-bottom: 14px; scrollbar-width: thin; }
 .cat-btn { background: var(--white); border: 1px solid var(--border); color: var(--text-main); padding: 8px 16px; border-radius: 20px; font-size: 0.85rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .cat-btn.active { background: var(--green-dark); color: var(--cream); border-color: var(--green-dark); }
+
+.cat-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.cat-chip { display: inline-flex; align-items: center; gap: 8px; background: var(--green-light); color: var(--green-dark); border: 1px solid var(--green-dark); padding: 6px 12px; border-radius: 999px; font-size: 0.85rem; font-weight: 700; }
+.cat-del { background: transparent; border: none; color: #DC2626; font-weight: 800; cursor: pointer; font-size: 0.95rem; padding: 0 2px; }
 
 .menu-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 16px; }
 .food-card { background: var(--white); border-radius: 16px; overflow: hidden; border: 1px solid var(--border); box-shadow: var(--shadow); display: flex; flex-direction: column; justify-content: space-between; }
