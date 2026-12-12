@@ -27,7 +27,10 @@
         <img id="adminLogo" src="logo.png" alt="Logo" class="brand-logo" />
         <div class="brand-text"><h1>GreenBite Kitchen OS</h1><p>Live Orders, Menu & Brand Control</p></div>
       </div>
-      <button id="soundBtn" class="btn-secondary" type="button">🔔 Enable Night Alarm</button>
+      <div class="row-actions" style="margin-top:0;">
+        <button id="soundBtn" class="btn-secondary" type="button">🔔 Enable Night Alarm</button>
+        <button id="logoutBtn" class="btn-reject" type="button" style="display:none;">Sign Out</button>
+      </div>
     </div>
   </header>
 
@@ -62,7 +65,7 @@
           <div class="form-group"><label>Kitchen Latitude</label><input id="cfgLat" type="number" step="any" class="form-input" /></div>
           <div class="form-group"><label>Kitchen Longitude</label><input id="cfgLng" type="number" step="any" class="form-input" /></div>
         </div>
-        <button id="saveSettingsBtn" class="btn-accept">Save Brand & Rules</button>
+        <button id="saveSettingsBtn" class="btn-accept" type="button">Save Brand & Rules</button>
         <span id="settingsStatus" style="margin-left:10px; font-weight:700;"></span>
       </section>
 
@@ -90,7 +93,7 @@
           <input id="itemImgFile" type="file" accept="image/*" class="form-input" />
         </div>
         <div class="row-actions">
-          <button id="saveItemBtn" class="btn-accept">Save Item</button>
+          <button id="saveItemBtn" class="btn-accept" type="button">Save Item</button>
           <button id="cancelEditBtn" class="btn-secondary" type="button" style="display:none;">Cancel Edit</button>
         </div>
         <p id="itemStatusMsg" style="font-size:0.85rem; margin-top:8px; font-weight:600;"></p>
@@ -101,7 +104,7 @@
 
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-    import { getAuth, signInWithEmailAndPassword, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
     import { getFirestore, collection, doc, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, getDocs, where } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
     import { FIREBASE_CONFIG, uploadToCloudinary } from "./firebase-config.js";
 
@@ -112,6 +115,23 @@
     let categories = [];
     let audioCtx = null, alarmInterval = null, alarmTimeout = null, countdownInterval = null;
     let knownOrderIds = new Set(), initialOrdersLoaded = false;
+    let unsubSettings = null, unsubMenu = null, unsubOrders = null;
+
+    function normalizeWaPhone(raw) {
+      const digits = String(raw || "").replace(/\D/g, "");
+      if (!digits) return "";
+      if (digits.startsWith("91") && digits.length === 12) return digits;
+      return `91${digits}`;
+    }
+
+    function stopListeners() {
+      unsubSettings?.();
+      unsubMenu?.();
+      unsubOrders?.();
+      unsubSettings = unsubMenu = unsubOrders = null;
+      initialOrdersLoaded = false;
+      knownOrderIds.clear();
+    }
 
     function renderCategoryControls() {
       const selected = itemCategory.value;
@@ -131,16 +151,23 @@
         chip.className = "cat-chip";
         chip.innerHTML = `${cat} <button type="button" class="cat-del" title="Delete ${cat}">✕</button>`;
         chip.querySelector(".cat-del").onclick = async () => {
-          const snap = await getDocs(query(collection(db, "menu"), where("category", "==", cat)));
-          if (!snap.empty) {
+          try {
+            const snap = await getDocs(query(collection(db, "menu"), where("category", "==", cat)));
+            if (!snap.empty) {
+              categoryMsg.style.color = "#DC2626";
+              categoryMsg.textContent = `Cannot delete "${cat}" because ${snap.size} menu item(s) still use it.`;
+              return;
+            }
+            const nextCategories = categories.filter(c => c !== cat);
+            await setDoc(doc(db, "settings", "kitchen"), { categories: nextCategories }, { merge: true });
+            categories = nextCategories;
+            renderCategoryControls();
+            categoryMsg.style.color = "#146C2E";
+            categoryMsg.textContent = `Deleted category "${cat}".`;
+          } catch (e) {
             categoryMsg.style.color = "#DC2626";
-            categoryMsg.textContent = `Cannot delete "${cat}" because ${snap.size} menu item(s) still use it. Edit or delete those items first.`;
-            return;
+            categoryMsg.textContent = `Delete failed: ${e.message}`;
           }
-          categories = categories.filter(c => c !== cat);
-          await setDoc(doc(db, "settings", "kitchen"), { categories }, { merge: true });
-          categoryMsg.style.color = "#146C2E";
-          categoryMsg.textContent = `Deleted category "${cat}".`;
         };
         categoryChips.appendChild(chip);
       });
@@ -154,11 +181,18 @@
         categoryMsg.textContent = `"${name}" already exists.`;
         return;
       }
-      categories = [...categories, name];
-      await setDoc(doc(db, "settings", "kitchen"), { categories }, { merge: true });
-      newCategoryInput.value = "";
-      categoryMsg.style.color = "#146C2E";
-      categoryMsg.textContent = `Created category "${name}".`;
+      try {
+        const nextCategories = [...categories, name];
+        await setDoc(doc(db, "settings", "kitchen"), { categories: nextCategories }, { merge: true });
+        categories = nextCategories;
+        newCategoryInput.value = "";
+        renderCategoryControls();
+        categoryMsg.style.color = "#146C2E";
+        categoryMsg.textContent = `Created category "${name}".`;
+      } catch (e) {
+        categoryMsg.style.color = "#DC2626";
+        categoryMsg.textContent = `Create failed: ${e.message}`;
+      }
     };
 
     soundBtn.onclick = () => {
@@ -190,15 +224,28 @@
     function stopAlarm() { clearInterval(alarmInterval); clearInterval(countdownInterval); clearTimeout(alarmTimeout); alarmBanner.style.display = "none"; }
     stopAlarmBtn.onclick = stopAlarm;
 
-    loginBtn.onclick = async () => { try { await signInWithEmailAndPassword(auth, loginEmail.value.trim(), loginPass.value); } catch (e) { loginMsg.textContent = e.message; } };
+    loginBtn.onclick = async () => {
+      loginMsg.textContent = "";
+      try { await signInWithEmailAndPassword(auth, loginEmail.value.trim(), loginPass.value); }
+      catch (e) { loginMsg.textContent = e.message; }
+    };
+
+    logoutBtn.onclick = async () => {
+      stopAlarm();
+      stopListeners();
+      await signOut(auth);
+    };
+
     onAuthStateChanged(auth, user => {
       loginPanel.style.display = user ? "none" : "block";
       dashboard.style.display = user ? "block" : "none";
+      logoutBtn.style.display = user ? "inline-block" : "none";
+      stopListeners();
       if (user) { renderCategoryControls(); startListeners(); }
     });
 
     function startListeners() {
-      onSnapshot(doc(db, "settings", "kitchen"), snap => {
+      unsubSettings = onSnapshot(doc(db, "settings", "kitchen"), snap => {
         if (!snap.exists()) { renderCategoryControls(); return; }
         const s = snap.data();
         if (s.logoUrl) adminLogo.src = s.logoUrl;
@@ -213,7 +260,7 @@
         renderCategoryControls();
       });
 
-      onSnapshot(collection(db, "menu"), snap => {
+      unsubMenu = onSnapshot(collection(db, "menu"), snap => {
         menuList.innerHTML = snap.empty
           ? `<p style="font-size:0.85rem;color:#5C6B5E;">No menu items added yet.</p>`
           : "";
@@ -240,7 +287,10 @@
               <button class="btn-secondary" data-edit="${d.id}">Edit</button>
               <button class="btn-reject" data-del="${d.id}">Delete</button>
             </div>`;
-          row.querySelector("[data-stock]").onclick = e => updateDoc(doc(db, "menu", d.id), { inStock: e.target.dataset.val === "true" });
+          row.querySelector("[data-stock]").onclick = async e => {
+            try { await updateDoc(doc(db, "menu", d.id), { inStock: e.target.dataset.val === "true" }); }
+            catch (err) { itemStatusMsg.style.color = "#DC2626"; itemStatusMsg.textContent = err.message; }
+          };
           row.querySelector("[data-edit]").onclick = () => {
             editItemId.value = d.id;
             existingItemImg.value = item.img || "";
@@ -257,15 +307,22 @@
             menuFormTitle.textContent = "Edit Menu Item";
             cancelEditBtn.style.display = "inline-block";
           };
-          row.querySelector("[data-del]").onclick = () => deleteDoc(doc(db, "menu", d.id));
+          row.querySelector("[data-del]").onclick = async () => {
+            if (!confirm(`Delete "${item.name}"?`)) return;
+            try { await deleteDoc(doc(db, "menu", d.id)); }
+            catch (err) { itemStatusMsg.style.color = "#DC2626"; itemStatusMsg.textContent = err.message; }
+          };
           menuList.appendChild(row);
         });
       });
 
-      onSnapshot(query(collection(db, "orders"), orderBy("createdAt", "desc")), snap => {
+      unsubOrders = onSnapshot(query(collection(db, "orders"), orderBy("createdAt", "desc")), snap => {
         let ring = false;
         ordersList.innerHTML = "";
-        snap.docChanges().forEach(ch => { if (ch.type === "added" && initialOrdersLoaded && !knownOrderIds.has(ch.doc.id) && ch.doc.data().status === "pending") ring = true; knownOrderIds.add(ch.doc.id); });
+        snap.docChanges().forEach(ch => {
+          if (ch.type === "added" && initialOrdersLoaded && !knownOrderIds.has(ch.doc.id) && ch.doc.data().status === "pending") ring = true;
+          knownOrderIds.add(ch.doc.id);
+        });
         initialOrdersLoaded = true;
         if (ring) startAlarm();
 
@@ -276,33 +333,56 @@
 
         snap.forEach(d => {
           const o = d.data();
+          const status = o.status || "pending";
+          const waPhone = normalizeWaPhone(o.phone);
           const card = document.createElement("div");
           card.className = "order-card";
-          const waText = encodeURIComponent(o.status === "accepted" ? `Hi ${o.name}, GreenBite ACCEPTED your order (₹${o.total}).` : `Hi ${o.name}, GreenBite could not accept your order right now.`);
-          card.innerHTML = `<strong>${o.name}</strong> (${o.phone}) • <b>${o.status.toUpperCase()}</b> • ₹${o.total}<div style="font-size:0.85rem;">${o.mode.toUpperCase()} • ${o.payMethod}</div>${o.address ? `<div style="font-size:0.85rem;">Address: ${o.address}</div>` : ""}${o.note ? `<div style="font-size:0.85rem;">Note: ${o.note}</div>` : ""}<div style="font-size:0.85rem;margin-top:6px;">${(o.items||[]).map(i=>`• ${i.qty}x ${i.name} (₹${i.price*i.qty})`).join("<br>")}</div><div class="row-actions"><button class="btn-accept" onclick="window.setOrderStatus('${d.id}','accepted')">Accept</button><button class="btn-reject" onclick="window.setOrderStatus('${d.id}','rejected')">Reject</button><a class="btn-wa" target="_blank" href="https://wa.me/91${o.phone}?text=${waText}">WhatsApp Customer</a></div>`;
+          const waText = encodeURIComponent(status === "accepted"
+            ? `Hi ${o.name || "Customer"}, GreenBite ACCEPTED your order (₹${o.total || 0}).`
+            : `Hi ${o.name || "Customer"}, GreenBite could not accept your order right now.`);
+          card.innerHTML = `<strong>${o.name || "Customer"}</strong> (${o.phone || ""}) • <b>${status.toUpperCase()}</b> • ₹${o.total || 0}<div style="font-size:0.85rem;">${(o.mode || "").toUpperCase()} • ${o.payMethod || ""}</div>${o.address ? `<div style="font-size:0.85rem;">Address: ${o.address}</div>` : ""}${o.note ? `<div style="font-size:0.85rem;">Note: ${o.note}</div>` : ""}<div style="font-size:0.85rem;margin-top:6px;">${(o.items||[]).map(i=>`• ${i.qty}x ${i.name} (₹${i.price*i.qty})`).join("<br>")}</div><div class="row-actions"><button class="btn-accept" data-act="accepted">Accept</button><button class="btn-reject" data-act="rejected">Reject</button><a class="btn-wa" target="_blank" rel="noopener" href="https://wa.me/${waPhone}?text=${waText}">WhatsApp Customer</a></div>`;
+          card.querySelector('[data-act="accepted"]').onclick = () => window.setOrderStatus(d.id, "accepted");
+          card.querySelector('[data-act="rejected"]').onclick = () => window.setOrderStatus(d.id, "rejected");
           ordersList.appendChild(card);
         });
       });
     }
 
-    window.setOrderStatus = async (id, status) => { stopAlarm(); await updateDoc(doc(db, "orders", id), { status }); };
+    window.setOrderStatus = async (id, status) => {
+      try {
+        stopAlarm();
+        await updateDoc(doc(db, "orders", id), { status });
+      } catch (e) {
+        alert(`Could not update order status: ${e.message}`);
+      }
+    };
 
     saveSettingsBtn.onclick = async () => {
+      saveSettingsBtn.disabled = true;
+      settingsStatus.style.color = "#146C2E";
       settingsStatus.textContent = "Saving...";
-      let logoUrl = adminLogo.src;
-      if (logoFile.files[0]) logoUrl = await uploadToCloudinary(logoFile.files[0]);
-      await setDoc(doc(db, "settings", "kitchen"), {
-        logoUrl,
-        isOpen: cfgOpen.value === "true",
-        whatsapp: cfgWa.value.trim(),
-        maxRadiusKm: Number(cfgRadius.value) || 4,
-        minDeliveryOrder: Number(cfgMinOrder.value) || 300,
-        deliveryFee: Number(cfgFee.value) || 10,
-        lat: Number(cfgLat.value) || 0,
-        lng: Number(cfgLng.value) || 0,
-        categories
-      }, { merge: true });
-      settingsStatus.textContent = "Saved!";
+      try {
+        let logoUrl = adminLogo.src;
+        if (logoFile.files[0]) logoUrl = await uploadToCloudinary(logoFile.files[0]);
+        await setDoc(doc(db, "settings", "kitchen"), {
+          logoUrl,
+          isOpen: cfgOpen.value === "true",
+          whatsapp: cfgWa.value.trim(),
+          maxRadiusKm: Number(cfgRadius.value) || 4,
+          minDeliveryOrder: Number(cfgMinOrder.value) || 300,
+          deliveryFee: Number(cfgFee.value) || 10,
+          lat: Number(cfgLat.value) || 0,
+          lng: Number(cfgLng.value) || 0,
+          categories
+        }, { merge: true });
+        logoFile.value = "";
+        settingsStatus.textContent = "Saved!";
+      } catch (e) {
+        settingsStatus.style.color = "#DC2626";
+        settingsStatus.textContent = `Save failed: ${e.message}`;
+      } finally {
+        saveSettingsBtn.disabled = false;
+      }
     };
 
     saveItemBtn.onclick = async () => {
@@ -312,29 +392,37 @@
       if (!category) { itemStatusMsg.style.color = "#DC2626"; itemStatusMsg.textContent = "Create and select a category first."; return; }
       if (!name || !price) { itemStatusMsg.style.color = "#DC2626"; itemStatusMsg.textContent = "Enter both item name and price."; return; }
 
+      saveItemBtn.disabled = true;
       itemStatusMsg.style.color = "#146C2E";
       itemStatusMsg.textContent = "Saving item...";
-      let img = existingItemImg.value || "logo.png";
-      if (itemImgFile.files[0]) img = await uploadToCloudinary(itemImgFile.files[0]);
+      try {
+        let img = existingItemImg.value || "logo.png";
+        if (itemImgFile.files[0]) img = await uploadToCloudinary(itemImgFile.files[0]);
 
-      const payload = {
-        name,
-        price,
-        category,
-        veg: itemVeg.value === "true",
-        inStock: itemAvailable.value === "true",
-        desc: itemDesc.value.trim(),
-        img
-      };
+        const payload = {
+          name,
+          price,
+          category,
+          veg: itemVeg.value === "true",
+          inStock: itemAvailable.value === "true",
+          desc: itemDesc.value.trim(),
+          img
+        };
 
-      if (editItemId.value) await updateDoc(doc(db, "menu", editItemId.value), payload);
-      else await addDoc(collection(db, "menu"), payload);
+        if (editItemId.value) await updateDoc(doc(db, "menu", editItemId.value), payload);
+        else await addDoc(collection(db, "menu"), payload);
 
-      editItemId.value = existingItemImg.value = itemName.value = itemPrice.value = itemDesc.value = itemImgFile.value = "";
-      itemAvailable.value = "true";
-      menuFormTitle.textContent = "Add Menu Item";
-      cancelEditBtn.style.display = "none";
-      itemStatusMsg.textContent = "Item saved!";
+        editItemId.value = existingItemImg.value = itemName.value = itemPrice.value = itemDesc.value = itemImgFile.value = "";
+        itemAvailable.value = "true";
+        menuFormTitle.textContent = "Add Menu Item";
+        cancelEditBtn.style.display = "none";
+        itemStatusMsg.textContent = "Item saved!";
+      } catch (e) {
+        itemStatusMsg.style.color = "#DC2626";
+        itemStatusMsg.textContent = `Save failed: ${e.message}`;
+      } finally {
+        saveItemBtn.disabled = false;
+      }
     };
 
     cancelEditBtn.onclick = () => {
